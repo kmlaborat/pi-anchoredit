@@ -94,10 +94,16 @@ tests/                       — node:test suites (no runtime dependencies)
 - `npm test` — Node built-in `node:test` suites covering the hash golden
   vectors, matcher, read/write, and apply.
 - `npm run typecheck` — `tsc --noEmit` (strict).
-- The package has **no runtime dependencies**. TypeScript and
-  `@types/node` are development-only. Host-provided packages
-  (`@earendil-works/pi-coding-agent`, `typebox`) are declared as
-  `peerDependencies`.
+- The package has **no runtime dependencies**. Runtime code imports only
+  Node built-in modules (`node:fs`, `node:path`, `node:child_process`,
+  `node:util`) plus the pi host API (`withFileMutationQueue`; the
+  `ExtensionAPI` and `TSchema` imports are type-only and erased at
+  runtime). Tool parameters are written as plain JSON Schema instead of
+  TypeBox, which pi validates as JSON Schema regardless of the builder.
+- TypeScript and `@types/node` are development-only (used by
+  `npm run typecheck`); pi does not install `devDependencies`.
+  Host-provided packages (`@earendil-works/pi-coding-agent`,
+  `typebox`) are declared as `peerDependencies`.
 
 ---
 

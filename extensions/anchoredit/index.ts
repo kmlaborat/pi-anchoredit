@@ -9,8 +9,8 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { TSchema } from "typebox";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -81,24 +81,39 @@ export default function (pi: ExtensionAPI) {
       "If NO_MATCH is returned, the anchor does not exist in the file — read the file and revise the anchor.",
       "If MULTIPLE_MATCHES is returned, the anchor is not unique — use a longer anchor with more context.",
     ],
-    parameters: Type.Object({
-      file: Type.String({
-        description: "Path to the file to edit",
-      }),
-      anchor: Type.String({
-        description:
-          "Exact text to match in the file. Must appear exactly once.",
-      }),
-      content: Type.String({
-        description: "Complete replacement for the matched anchor text.",
-      }),
-    }),
+    // Plain JSON Schema. Pi validates tool arguments as JSON Schema
+    // regardless of which library built the schema, so no TypeBox
+    // runtime dependency is needed. (TSchema is imported type-only.)
+    parameters: {
+      type: "object",
+      properties: {
+        file: {
+          type: "string",
+          description: "Path to the file to edit",
+        },
+        anchor: {
+          type: "string",
+          description: "Exact text to match in the file. Must appear exactly once.",
+        },
+        content: {
+          type: "string",
+          description: "Complete replacement for the matched anchor text.",
+        },
+      },
+      required: ["file", "anchor", "content"],
+    } as unknown as TSchema,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      // params is typed via the JSON Schema cast above; narrow it here.
+      const { file, anchor, content } = params as {
+        file: string;
+        anchor: string;
+        content: string;
+      };
       if (signal?.aborted) {
         throw new Error("anchoredit_apply: aborted");
       }
 
-      const filePath = await resolveFilePath(params.file, ctx.cwd);
+      const filePath = await resolveFilePath(file, ctx.cwd);
 
       // Queue the whole read-modify-write window on the target path so
       // concurrent pi tool calls cannot interleave on the same file.
@@ -106,8 +121,8 @@ export default function (pi: ExtensionAPI) {
         try {
           const result = await apply(
             filePath,
-            textEncoder.encode(params.anchor),
-            textEncoder.encode(params.content),
+            textEncoder.encode(anchor),
+            textEncoder.encode(content),
           );
           return {
             content: [
