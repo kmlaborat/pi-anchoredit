@@ -1,79 +1,69 @@
 /**
- * AnchorEdit Extension for pi
+ * AnchorEdit Extension for pi (v2: TypeScript-only).
  *
- * Registers anchoredit_apply, a single high-level tool for hash-verified
- * targeted file editing. Calls the `anchoredit apply` subcommand which
- * performs read + write atomically with hash verification.
+ * Registers `anchoredit_apply`, a single high-level tool for hash-verified
+ * targeted file editing. The edit itself is performed by the pi-independent
+ * core in `src/core` (AnchorScope-compatible read/write + AnchorEdit
+ * apply); this file only adapts the pi tool interface to that core.
+ * No external binary is required.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { resolve, isAbsolute as pathIsAbsolute } from "node:path";
+import { resolve } from "node:path";
 import { existsSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { apply, isAnchorEditError } from "../../src/core/index.ts";
 
-// Resolve the anchoredit binary path
-function getAnchorEditBin(): string {
-  return process.env.ANCHOREDIT_BIN ?? "anchoredit";
-}
+const execFileAsync = promisify(execFile);
+const textEncoder = new TextEncoder();
 
 /**
- * Normalize a file path for the native anchoredit binary.
+ * Resolve a tool-supplied file path to the path the core should use.
  *
- * On Windows, paths like "/tmp/file.rs" (Git Bash / Cygwin / MSYS2 mount style)
- * are not understood by native Windows binaries. Node.js treats "/tmp/..."
- * as "C:\\tmp\\..." which is a different location from the bash-mount temp dir.
- *
- * Strategy:
- * 1. If it looks like a Windows absolute path (C:\\...), pass through.
- * 2. If it starts with "/", try `cygpath -w` to translate the mount prefix
- *    (e.g. /tmp → C:\Users\...\AppData\Local\Temp).
- * 3. Otherwise treat it as a relative path and resolve against cwd.
- * 4. In all cases verify with existsSync; fall back to the original path
- *    so anchoredit can surface its own error message.
+ * On Windows, paths like "/tmp/file.rs" (Git Bash / Cygwin / MSYS2 mount
+ * style) are not understood natively: Node resolves them as "C:\tmp\..."
+ * instead of the bash-mount temp directory. Strategy:
+ * 1. A Windows absolute path (C:\...) passes through unchanged.
+ * 2. A leading "/" path is first resolved against `cwd`; if the file
+ *    exists there it is used as-is. Only when it does not exist, and only
+ *    on Windows, `cygpath -w` translates the mount prefix (e.g. /tmp ->
+ *    the real temp directory). The call is argument-based (no shell), so
+ *    no quoting is needed.
+ * 3. Relative paths resolve against `cwd`.
+ * 4. If nothing resolves to an existing file, the original path is kept
+ *    so the core reports its own IO_ERROR.
  */
-function resolveFilePath(filePath: string, cwd: string): string {
-  // Windows absolute path (e.g. C:\foo\bar.rs) — pass through
-  if (pathIsAbsolute(filePath) && /^[a-zA-Z]:\\/.test(filePath)) {
-    return filePath;
+async function resolveFilePath(file: string, cwd: string): Promise<string> {
+  if (process.platform === "win32" && /^[a-zA-Z]:[\\/]/.test(file)) {
+    return file;
   }
 
-  let resolved: string;
-
-  // Looks like a Unix-style absolute path (/tmp/..., /home/..., etc.)
-  if (filePath.startsWith("/")) {
-    try {
-      // Use cygpath -w to translate mount-aware paths to Windows native format.
-      // Available in Git Bash, MSYS2, Cygwin environments on Windows.
-      const shellPath: string = process.env.ComSpec ?? "/bin/sh";
-      resolved = execSync(
-        "cygpath -w '" + filePath.replace(/'/g, "'\"'\"'") + "'",
-        { shell: shellPath },
-      )
-        .toString()
-        .trim();
-    } catch {
-      // cygpath not available — fall through to relative resolution
-      resolved = resolve(cwd, filePath);
+  if (file.startsWith("/")) {
+    const native = resolve(cwd, file);
+    if (existsSync(native)) {
+      return native;
     }
-  } else {
-    // Relative path — resolve against cwd
-    resolved = resolve(cwd, filePath);
+    if (process.platform === "win32") {
+      try {
+        const { stdout } = await execFileAsync("cygpath", ["-w", file]);
+        const converted = stdout.trim();
+        if (converted) {
+          return converted;
+        }
+      } catch {
+        // cygpath unavailable — fall through to the original path.
+      }
+    }
+    return file;
   }
 
-  // Verify the file exists at the resolved location
-  if (existsSync(resolved)) {
-    return resolved;
-  }
-
-  // Fall back to the original path so anchoredit can report its own error
-  return filePath;
+  return resolve(cwd, file);
 }
 
 export default function (pi: ExtensionAPI) {
-  const bin = getAnchorEditBin();
-
   // ---------------------------------------------------------------------------
   // Tool: anchoredit_apply
   // ---------------------------------------------------------------------------
@@ -104,31 +94,35 @@ export default function (pi: ExtensionAPI) {
       }),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const filePath = resolveFilePath(params.file, ctx.cwd);
+      if (signal?.aborted) {
+        throw new Error("anchoredit_apply: aborted");
+      }
 
+      const filePath = await resolveFilePath(params.file, ctx.cwd);
+
+      // Queue the whole read-modify-write window on the target path so
+      // concurrent pi tool calls cannot interleave on the same file.
       return withFileMutationQueue(filePath, async () => {
-        const result = await pi.exec(
-          bin,
-          ["apply", "--file", filePath, "--anchor", params.anchor, "--replacement", params.content],
-          { signal },
-        );
-
-        if (result.code !== 0) {
-          const output = result.stderr || result.stdout || "";
-          if (output.includes("NO_MATCH")) {
-            throw new Error(`anchoredit_apply: NO_MATCH — the anchor was not found in the file`);
+        try {
+          const result = await apply(
+            filePath,
+            textEncoder.encode(params.anchor),
+            textEncoder.encode(params.content),
+          );
+          return {
+            content: [
+              { type: "text", text: `OK: written ${result.bytesWritten} bytes` },
+            ],
+            details: {},
+          };
+        } catch (error) {
+          if (isAnchorEditError(error)) {
+            // Preserve the core error code (NO_MATCH, MULTIPLE_MATCHES,
+            // HASH_MISMATCH, IO_ERROR: ...) in the tool error message.
+            throw new Error(`anchoredit_apply: ${error.message}`);
           }
-          if (output.includes("MULTIPLE_MATCHES")) {
-            throw new Error(
-              `anchoredit_apply: MULTIPLE_MATCHES — the anchor matched more than once. Use a more specific anchor.`,
-            );
-          }
-          throw new Error(`anchoredit_apply failed (exit ${result.code}): ${output.trim()}`);
+          throw error;
         }
-
-        return {
-          content: [{ type: "text", text: result.stdout.trim() }],
-        };
       });
     },
   });

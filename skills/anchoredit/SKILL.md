@@ -1,6 +1,6 @@
 ---
 name: anchoredit
-description: "Hash-verified, targeted file editing using AnchorEdit. Use anchoredit_apply for ALL file edits — fixing bugs, refactoring functions, updating configuration values, or replacing any text block. Do NOT use the built-in edit or write tools."
+description: "Hash-verified, targeted file editing. Use anchoredit_apply for ALL file edits — fixing bugs, refactoring functions, updating configuration values, or replacing any text block. Do NOT use the built-in edit or write tools."
 ---
 
 # anchoredit
@@ -27,6 +27,8 @@ content = the new text that replaces it
 The anchor must appear **exactly once** in the file.
 The entire anchor is replaced by content.
 Nothing outside the anchor is touched.
+CRLF line endings are normalized for matching only; bytes outside the
+anchor are preserved exactly as they are on disk.
 
 ## Primary Tool: anchoredit_apply
 
@@ -48,7 +50,6 @@ fn calculate_area(width: f64, height: f64) -> f64 {
     width * height
 }
 ```
-
 To add validation:
 ```
 anchoredit_apply(
@@ -71,6 +72,7 @@ that includes more surrounding context.
 **Bad anchors:**
 - A single common word → causes MULTIPLE_MATCHES
 - A string that doesn't exist → causes NO_MATCH
+- An empty string → causes NO_MATCH
 
 ## Error Handling
 
@@ -78,8 +80,8 @@ that includes more surrounding context.
 | :--- | :--- | :--- |
 | `NO_MATCH` | anchor not found in file | Read the file, verify anchor exists, revise |
 | `MULTIPLE_MATCHES` | anchor appears more than once | Use a longer, more specific anchor |
-| `HASH_MISMATCH` | file changed between read and write | Retry anchoredit_apply |
-| `IO_ERROR` | file not found or permission issue | Check file path |
+| `HASH_MISMATCH` | file state did not match the expected scope hash | Retry anchoredit_apply |
+| `IO_ERROR` | file not found, permission denied, invalid UTF-8, or read/write failure | Check file path and encoding |
 
 ## Anti-Patterns
 
@@ -89,5 +91,4 @@ that includes more surrounding context.
 
 ## References
 
-- AnchorEdit: https://github.com/kmlaborat/AnchorEdit
-- AnchorScope: https://github.com/kmlaborat/AnchorScope
+- Specification: [docs/SPEC.md](../../docs/SPEC.md)
