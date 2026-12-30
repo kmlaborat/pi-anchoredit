@@ -1,21 +1,32 @@
 ---
 name: anchoredit
-description: "Hash-verified, targeted file editing. Use anchoredit_apply for ALL file edits — fixing bugs, refactoring functions, updating configuration values, or replacing any text block. Do NOT use the built-in edit or write tools."
+description: "Byte-level, hash-verified file editing with anchoredit_apply for targets where line numbers are meaningless: minified or single-line files, large single-line JSON/config blobs, generated or packed data, and edits inside a long line. Prefer line-anchored tools (e.g. hashline replace) for ordinary multi-line code where the edit aligns with whole lines."
 ---
 
 # anchoredit
 
-Use `anchoredit_apply` for all file edits. It is safer and more precise
-than the built-in `edit` tool because it verifies the file state before
-writing and guarantees zero modification outside the matched scope.
+`anchoredit_apply` edits a file by an exact byte-sequence anchor (not by
+line number). It verifies the file state before writing and guarantees
+zero modification outside the matched scope.
 
-## When to Use
+## When to Use anchoredit (instead of line-anchored tools)
 
-- Any time you need to edit a specific part of a file
-- Fixing a bug in a specific function
-- Refactoring a section of code
-- Updating a configuration value
-- Replacing a block of text
+Line-anchored tools (e.g. hashline `replace`) work well when edits align
+with whole lines. Use `anchoredit_apply` instead when line structure
+does not describe the edit:
+
+- **No meaningful line structure** — the file is a single line, or
+  lines are minified/generated/packed data, so line numbers are
+  meaningless.
+- **The target is inside a long line** — e.g. one value inside a
+  10 KB single-line JSON blob. A line-based replace would have to
+  reproduce the whole line; anchoredit replaces only the substring.
+- **The anchor is a unique byte sequence** but surrounding line
+  context is not a useful unit (inline structures, serialized formats).
+
+For ordinary multi-line source code where the change aligns with whole
+lines, prefer the line-anchored tool. Use `anchoredit_apply` only for
+the cases above.
 
 ## Core Concept
 
@@ -39,8 +50,6 @@ anchoredit_apply(
   content: complete replacement for the matched text
 )
 ```
-
-This is the only tool you need for file edits.
 
 ### Example
 
@@ -85,9 +94,11 @@ that includes more surrounding context.
 
 ## Anti-Patterns
 
-- **Don't** use the built-in `edit` or `write` tools for file edits
 - **Don't** use a short or common string as anchor (e.g., a single variable name)
 - **Don't** modify anchor between attempts — revise it based on the error
+- **Don't** use anchoredit_apply for ordinary whole-line edits in
+  multi-line code when a line-anchored tool fits — use the line-based
+  tool instead
 
 ## References
 

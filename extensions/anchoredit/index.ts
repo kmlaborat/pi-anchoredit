@@ -75,7 +75,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet:
       "Apply a precise, hash-verified edit to a specific part of a file",
     promptGuidelines: [
-      "Use anchoredit_apply for ALL file edits instead of the built-in edit or write tools.",
+      "Use anchoredit_apply when the edit is inside a long line, or the file has no meaningful line structure (minified, single-line JSON/config, generated or packed data). For ordinary whole-line edits in multi-line code, prefer a line-anchored tool (e.g. hashline replace).",
       "anchor must be an exact byte sequence that appears exactly once in the file.",
       "content is the complete replacement for the matched anchor text.",
       "If NO_MATCH is returned, the anchor does not exist in the file — read the file and revise the anchor.",

@@ -272,15 +272,17 @@ is installed.
 
 ### 6.1 When to Use anchoredit_apply
 
-Use `anchoredit_apply` for **all file edits**, including small files.
-Do not use the built-in `edit` or `write` tools.
+Use `anchoredit_apply` when line numbers are meaningless: the file is
+minified, single-line, or generated/packed data, or the target is a
+substring inside a long line (e.g. one value in a single-line JSON
+blob). For ordinary multi-line code where the change aligns with
+whole lines, prefer a line-anchored tool (e.g. hashline `replace`).
 
 `anchoredit_apply` provides:
 
 - Hash verification before writing
 - Exact byte-level matching (no fuzzy replacement)
 - Zero modification outside the matched scope
-
 ### 6.2 Choosing an Anchor
 
 The anchor must be an exact byte sequence that appears **exactly once**
