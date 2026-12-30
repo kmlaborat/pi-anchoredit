@@ -77,4 +77,14 @@ describe("apply", () => {
         error.message === "IO_ERROR: file not found",
     );
   });
+
+  it("accepts anchors and replacements starting with '-' (Rust CLI clap bug regression)", async () => {
+    // The Rust CLI parsed a separate `--anchor -foo` value as a flag
+    // (clap: "unexpected argument '-f' found"). The TypeScript core
+    // takes byte arrays directly, so leading hyphens must just work.
+    const path = join(dir, "a.txt");
+    await writeFile(path, "alpha\n-dash-anchor\nbeta\n");
+    await apply(path, enc.encode("-dash-anchor"), enc.encode("--new-replacement"));
+    assert.equal(dec.decode(await readFile(path)), "alpha\n--new-replacement\nbeta\n");
+  });
 });
